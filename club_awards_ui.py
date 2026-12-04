@@ -184,7 +184,7 @@ def render_club_awards(sb, df, profiles, user_id, lang, season_default):
                         st.error(t('Could not save the event.','Kon nie die wedloop stoor nie.'))
 
     with tab_milestones:
-        st.markdown(f'#### {t("10th / 20th Comrades completion", "10de / 20ste Comrades-voltooiing")}')
+        st.markdown(f'#### {t("10th / 20th / 30th Comrades completion", "10de / 20ste / 30ste Comrades-voltooiing")}')
         st.caption(t('A single-year spreadsheet does not establish an athlete’s lifetime Comrades count. Record milestones only after official verification.',
                      'Een jaar se resultate bewys nie ’n atleet se lewenslange Comrades-telling nie. Merk mylpale slegs na amptelike bevestiging.'))
         pbyid={str(p['id']):p.get('display_name') or str(p['id']) for p in profiles}
@@ -197,7 +197,7 @@ def render_club_awards(sb, df, profiles, user_id, lang, season_default):
                 visible_label(t('Athlete','Atleet'))
                 member_id=st.selectbox(t('Athlete','Atleet'),list(pbyid),format_func=lambda x:pbyid[x],label_visibility='collapsed')
                 visible_label(t('Comrades milestone','Comrades-mylpaal'))
-                milestone=st.selectbox(t('Comrades milestone','Comrades-mylpaal'),[10,20],label_visibility='collapsed')
+                milestone=st.selectbox(t('Comrades milestone','Comrades-mylpaal'),[10,20,30],label_visibility='collapsed')
                 visible_label(t('Year achieved','Jaar behaal'))
                 milestone_year=st.number_input(t('Year achieved','Jaar behaal'),min_value=1900,max_value=2100,value=year,label_visibility='collapsed')
                 visible_label(t('Verification note / evidence','Bevestigingsnota / bewys'))
