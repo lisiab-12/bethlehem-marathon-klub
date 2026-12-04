@@ -42,7 +42,7 @@ def derive_category(row):
 
 def metrics(rows, year):
     selected = [r for r in rows if int(r.get('season_year') or 0)==int(year)
-                and r.get('status')=='Approved']
+                and (r.get('status')=='Approved' or (int(year)==2026 and r.get('status')=='Imported'))]
     totals = defaultdict(lambda: {'count':0,'seconds':0,'km':0.0,'timed_count':0})
     total_seconds=0
     timed_count=0

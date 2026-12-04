@@ -39,8 +39,8 @@ def render_club_awards(sb, df, profiles, user_id, lang, season_default):
                     'border-radius:6px;font-size:16px;font-weight:700">'
                     + escape(str(text)) + '</div>', unsafe_allow_html=True)
     st.markdown(f'### {t("Official club awards — working preview", "Klubpryse — werkende voorskou")}')
-    st.info(t('The rules below follow the new club document. Only approved races count. Rankings are preliminary until the committee checks and finalises winners.',
-              'Die reëls volg die nuwe klubdokument. Slegs goedgekeurde wedlope tel. Ranglyste is voorlopig totdat die komitee wenners bevestig.'))
+    st.info(t('Provisional awards preview: direct race submissions and imported 2026 Excel entries are included for comparison. Imported results have not been independently verified. Confirm winners before prize-giving.',
+              'Voorlopige prysvoorskou: direkte wedloopinskrywings en die ingevoerde 2026 Excel-uitslae word vir vergelyking ingesluit. Ingevoerde uitslae is nog nie onafhanklik bevestig nie. Bevestig wenners voor prysuitdeling.'))
     try:
         champs=_get(sb,'bmk_club_champ_events')
         gold_rows=_get(sb,'bmk_comrades_gold_verifications')
