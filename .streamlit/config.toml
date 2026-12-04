@@ -1,0 +1,13 @@
+# Skillie — club-friendly light theme
+[theme]
+base = "light"
+primaryColor = "#B74715"
+backgroundColor = "#F6F0E7"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#29231F"
+borderColor = "#D9CCBC"
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFCF7"
+secondaryBackgroundColor = "#FFFFFF"
