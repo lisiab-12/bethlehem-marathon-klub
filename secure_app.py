@@ -11,9 +11,9 @@ import pandas as pd
 import streamlit as st
 from supabase import create_client
 
-from skillie_logic import CATEGORIES, FIXED_KM, season_year, season_label, display_time, derive_category, metrics
+from skillie_logic import CATEGORIES, FIXED_KM, season_year, season_label, display_time, derive_category, metrics, race_time_parts, club_champs_event
 from club_awards_ui import render_club_awards
-from season_manager_ui import render_season_manager
+from skillie_v32_admin import render_members, render_new_season
 
 ROLE_LABELS = {'member':'Member', 'committee':'Committee', 'awards_admin':'Awards admin', 'super_admin':'Super admin'}
 
@@ -74,7 +74,7 @@ def _css():
     .stApp [data-testid="stExpander"] summary, .stApp [data-testid="stExpander"] summary *{color:#29231F!important}
     .stApp [data-testid="stDataFrame"]{background:#fff!important;border-radius:12px;overflow:hidden}
     .skillie-hero{background:linear-gradient(120deg,#A63C18,#D95116,#F29A47);padding:22px 26px;border-radius:18px;margin:8px 0 20px;color:#FFF!important}
-    .skillie-hero *{color:#FFF!important;-webkit-text-fill-color:#FFF!important}
+    .stApp [data-testid="stMarkdownContainer"] .skillie-hero *{color:#FFF!important;-webkit-text-fill-color:#FFF!important}
     .skillie-hero h2{margin:0;font-size:25px}.skillie-hero p{margin:5px 0 0;font-size:14px}
     .skillie-bingo{padding:13px;background:#FFFFFF;border:1px solid #DECDB9;border-radius:12px;text-align:center;margin:4px}
     .skillie-bingo b{font-size:15px;color:#2A241E}.skillie-bingo span{font-size:13px;color:#5E4C40}
@@ -82,6 +82,42 @@ def _css():
     [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){background:#FFEADB!important;border-color:#C6511B!important}
     .stApp [data-testid="stTabs"] [role="tab"]{color:#29231F!important;background:white!important;border-radius:8px;padding:10px!important}
     .stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"]{background:#F9E2D1!important;border-bottom:3px solid #B74715!important}
+    /* Force light, readable Streamlit status/notification widgets across ALL views. */
+    [data-testid="stAlert"], [data-testid="stNotification"],
+    [data-testid="stNotificationContent"], [data-testid="stToast"]{
+      background:#FFF9EE!important;color:#29231F!important;border:1px solid #D9BBA0!important;
+    }
+    [data-testid="stAlert"] :is(p,div,span,strong,li),
+    [data-testid="stNotification"] :is(p,div,span,strong,li),
+    [data-testid="stToast"] :is(p,div,span,strong,li){
+      color:#29231F!important;opacity:1!important;-webkit-text-fill-color:#29231F!important;
+    }
+    [data-baseweb="popover"], [data-baseweb="menu"],
+    [data-baseweb="select"] [role="listbox"], [role="listbox"]{
+      background:#FFFCF7!important;color:#29231F!important;border:1px solid #DED0BF!important;
+    }
+    [role="listbox"] [role="option"], [data-baseweb="popover"] [role="option"]{
+      background:#FFFCF7!important;color:#29231F!important;-webkit-text-fill-color:#29231F!important;
+    }
+    [role="listbox"] [role="option"]:hover,
+    [role="listbox"] [aria-selected="true"]{
+      background:#E6F0DC!important;color:#29231F!important;
+    }
+    .stApp [data-testid="stExpander"]{background:#FFFCF7!important;border:1px solid #D9CCBC!important;border-radius:12px}
+    .stApp [data-testid="stExpander"] details,.stApp [data-testid="stExpander"] summary{background:#FFFCF7!important;color:#29231F!important}
+    .stApp [data-testid="stNumberInput"] button,.stApp [data-testid="stDateInput"] button{
+      background:#FFF!important;color:#29231F!important;border-color:#DCCFC1!important}
+    .stApp [data-testid="stNumberInput"] button svg,.stApp [data-testid="stDateInput"] button svg{
+      stroke:#29231F!important}
+    [data-baseweb="popover"] li,[role="listbox"] li,[role="listbox"] *{
+      color:#29231F!important;-webkit-text-fill-color:#29231F!important}
+    
+    .skillie-bingo {min-height:142px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:#FFF!important}
+    .skillie-bingo.is-done {background:#FFF5EA!important;border-color:#F0C7A1!important}
+    .skillie-bingo .bingo-mark {font-size:40px!important;line-height:1!important;font-weight:900!important;color:#D95116!important}
+    .skillie-bingo .bingo-mark.is-empty {color:#B8AEA4!important}
+    .skillie-bingo .bingo-category {font-size:16px!important;font-weight:750!important;color:#29231F!important}
+    .skillie-bingo .bingo-count {font-size:14px!important;color:#59483B!important}
     </style>''',unsafe_allow_html=True)
 
 
@@ -130,7 +166,7 @@ def _csv_bytes(df):
 
 
 def _member_results(sb,user_id):
-    online=_all(lambda:sb.table('race_results').select('id,member_id,race_name,race_date,season_year,race_category,discipline,distance_km,finish_seconds,status,created_at,import_source_ref').eq('member_id',user_id))
+    online=_all(lambda:sb.table('race_results').select('id,member_id,race_name,race_date,season_year,race_category,discipline,distance_km,finish_seconds,comrades_finish_number,status,created_at,import_source_ref').eq('member_id',user_id))
     historic=[]
     athletes=sb.table('bmk_athletes').select('id').eq('auth_user_id',user_id).execute().data or []
     if athletes:
@@ -139,6 +175,109 @@ def _member_results(sb,user_id):
     history=[dict(r,discipline='Trail' if r.get('race_category')=='Buite Sport' else 'Road') for r in historic if r['source_ref'] not in promoted]
     return online+history
 
+
+
+def _edit_online_race(sb,entries,user_id,lang,is_committee=False):
+    """Edit/delete an app-created race; SQL column permissions and RLS enforce who may."""
+    t=lambda en,af:_t(lang,en,af)
+    if not entries:
+        st.info(t('No editable app entries.','Geen wysigbare app-inskrywings nie.'))
+        return
+    by_id={str(r['id']):r for r in entries if not str(r.get('id','')).startswith('historical:')}
+    if not by_id:return
+    selected=st.selectbox(t('Choose race to correct','Kies wedloop om reg te stel'),list(by_id),
+                          format_func=lambda x:f"{by_id[x].get('race_name','—')} · {by_id[x].get('race_date') or '—'} · {display_time(by_id[x].get('finish_seconds'))}",
+                          key='v32_edit_race_'+('committee' if is_committee else 'self'))
+    r=by_id[selected]
+    current_cat=derive_category(r)
+    with st.form('v32_edit_race_form_'+('committee' if is_committee else 'self')):
+        name=st.text_input(t('Race name','Wedloopnaam'),value=r.get('race_name') or '')
+        existing_date=date.fromisoformat(str(r.get('race_date') or date.today())[:10])
+        when=st.date_input(t('Race date','Wedloopdatum'),value=existing_date,max_value=date.today())
+        category=st.selectbox(t('Race category','Wedloopkategorie'),CATEGORIES,
+            index=CATEGORIES.index(current_cat) if current_cat in CATEGORIES else len(CATEGORIES)-1)
+        km=st.number_input(t('Distance (km)','Afstand (km)'),min_value=0.1,max_value=1000.0,
+                           value=float(r.get('distance_km') or FIXED_KM.get(category,10.0)),step=0.1)
+        discipline=st.selectbox(t('Race type','Wedlooptipe'),['Road','Trail','Cross-country','Track','Other'],
+            index=(['Road','Trail','Cross-country','Track','Other'].index(r.get('discipline'))
+                   if r.get('discipline') in ['Road','Trail','Cross-country','Track','Other'] else 0))
+        hours,minutes,seconds=race_time_parts(r.get('finish_seconds'))
+        st.markdown('**'+t('Finishing time','Eindtyd')+'**')
+        a,b,c=st.columns(3)
+        h=a.number_input(t('Hours','Ure'),0,240,value=hours,key='v32_edit_h_'+selected)
+        m=b.number_input(t('Minutes','Minute'),0,59,value=minutes,key='v32_edit_m_'+selected)
+        s=c.number_input(t('Seconds','Sekondes'),0,59,value=seconds,key='v32_edit_s_'+selected)
+        ordinal=st.number_input(t('Comrades lifetime finish number (0 if unknown/not Comrades)',
+                                  'Comrades-voltooiingsnommer (0 indien onbekend/nie Comrades)'),
+                                  min_value=0,max_value=200,value=int(r.get('comrades_finish_number') or 0))
+        save=st.form_submit_button(t('Save correction','Stoor regstelling'),type='primary')
+    if save:
+        secs=int(h)*3600+int(m)*60+int(s)
+        if not name.strip() or secs<=0:
+            st.error(t('Enter a race name and valid finishing time.','Vul ’n wedloopnaam en geldige eindtyd in.'))
+        else:
+            payload={'race_name':name.strip(),'race_date':when.isoformat(),
+                     'season_year':season_year(when),'race_category':category,
+                     'discipline':discipline,'distance_km':float(km),
+                     'finish_seconds':secs,
+                     'comrades_finish_number':int(ordinal) if category=='Comrades' and ordinal else None}
+            try:
+                q=sb.table('race_results').update(payload).eq('id',selected)
+                if not is_committee:q=q.eq('member_id',user_id)
+                q.execute()
+                st.success(t('Race updated.','Wedloop opgedateer.'));st.rerun()
+            except Exception:
+                st.error(t('Could not update race. Check the V3.2 database migration.',
+                           'Kon nie wedloop wysig nie. Kontroleer die V3.2-databasisopdatering.'))
+    st.divider()
+    remove=st.checkbox(t('I understand that deleting this race will remove it from my results and rankings.',
+                          'Ek verstaan dat die verwydering die wedloop uit uitslae en ranglyste haal.'),
+                       key='v32_delete_check_'+('committee' if is_committee else 'self'))
+    if st.button(t('Delete selected race','Verwyder gekose wedloop'),disabled=not remove,
+                 key='v32_delete_race_'+('committee' if is_committee else 'self')):
+        try:
+            q=sb.table('race_results').delete().eq('id',selected)
+            if not is_committee:q=q.eq('member_id',user_id)
+            q.execute()
+            st.success(t('Race deleted.','Wedloop verwyder.'));st.rerun()
+        except Exception:
+            st.error(t('Could not delete race. Check the V3.2 database migration.',
+                       'Kon nie wedloop verwyder nie. Kontroleer die V3.2-databasisopdatering.'))
+
+
+def _edit_historical_race(sb,entries,lang):
+    t=lambda en,af:_t(lang,en,af)
+    if not entries:return
+    look={str(r['id']).removeprefix('historical:'):r for r in entries
+          if str(r.get('id','')).startswith('historical:')}
+    if not look:return
+    chosen=st.selectbox(t('Historical race','Historiese wedloop'),list(look),
+                        format_func=lambda x:f"{look[x].get('athlete','—')} · {look[x].get('race_name','—')}")
+    r=look[chosen]
+    with st.form('v32_fix_history'):
+        name=st.text_input(t('Race name','Wedloopnaam'),value=r.get('race_name') or '')
+        cat=derive_category(r)
+        category=st.selectbox(t('Race category','Wedloopkategorie'),CATEGORIES,
+                              index=CATEGORIES.index(cat) if cat in CATEGORIES else len(CATEGORIES)-1)
+        km=st.number_input(t('Distance (km)','Afstand (km)'),min_value=0.0,max_value=1000.0,
+                           value=float(r.get('distance_km') or 0.0),step=0.1)
+        h,m,s=race_time_parts(r.get('finish_seconds'))
+        st.caption(t('Enter 0:0:0 if finishing time is unknown.','Vul 0:0:0 in indien die eindtyd onbekend is.'))
+        a,b,c=st.columns(3)
+        hh=a.number_input(t('Hours','Ure'),0,240,value=h)
+        mm=b.number_input(t('Minutes','Minute'),0,59,value=m)
+        ss=c.number_input(t('Seconds','Sekondes'),0,59,value=s)
+        save=st.form_submit_button(t('Save historical correction','Stoor historiese regstelling'),type='primary')
+    if save:
+        try:
+            secs=int(hh)*3600+int(mm)*60+int(ss)
+            sb.table('bmk_historical_results').update({'race_name':name.strip() or None,
+                'race_category':category,'distance_km':km or None,
+                'finish_seconds':secs or None}).eq('id',chosen).execute()
+            st.success(t('Historical result corrected.','Historiese uitslag reggestel.'));st.rerun()
+        except Exception:
+            st.error(t('Could not correct historical result. Please run the V3.2 SQL migration.',
+                       'Kon nie historiese uitslag regstel nie. Voer die V3.2 SQL-opdatering uit.'))
 
 def _member_page(sb,profile,user,lang,page):
     t=lambda en,af:_t(lang,en,af)
@@ -168,6 +307,13 @@ def _member_page(sb,profile,user,lang,page):
             h=a.number_input(t('Hours','Ure'),0,240,value=0,step=1)
             m=b.number_input(t('Minutes','Minute'),0,59,value=0,step=1)
             s=c.number_input(t('Seconds','Sekondes'),0,59,value=0,step=1)
+            comrades_no=None
+            if category=='Comrades':
+                st.caption(t('Optional: which lifetime Comrades finish was this? Enter 10, 20 or 30 if this is your milestone. Leave 0 if unsure.',
+                             'Opsioneel: watter Comrades-voltooiing in jou leeftyd is dit? Tik 10, 20 of 30 indien van toepassing. Laat op 0 indien onseker.'))
+                ordinal=st.number_input(t('Lifetime Comrades finish number (0 = unknown)','Comrades-voltooiingsnommer (0 = onbekend)'),
+                                        min_value=0,max_value=200,value=0,step=1)
+                comrades_no=int(ordinal) if ordinal>0 else None
             saved=st.form_submit_button(t('Save race result','Stoor wedloopuitslag'),type='primary',use_container_width=True)
         if saved:
             seconds=int(h)*3600+int(m)*60+int(s)
@@ -180,7 +326,7 @@ def _member_page(sb,profile,user,lang,page):
                     sb.table('race_results').insert({'member_id':str(user.id),'race_name':name.strip(),
                         'race_date':when.isoformat(),'season_year':season_year(when),
                         'race_category':category,'discipline':discipline,
-                        'distance_km':float(distance),'finish_seconds':seconds,'status':'Approved'}).execute()
+                        'distance_km':float(distance),'finish_seconds':seconds,'status':'Approved','comrades_finish_number':comrades_no}).execute()
                     st.success(t('Saved! Your race is on your dashboard.', 'Gestoor! Jou wedloop is op jou oorsig.'))
                     st.balloons()
                 except Exception:
@@ -233,17 +379,19 @@ def _member_page(sb,profile,user,lang,page):
     if summary['timed_races']!=summary['races']:
         st.caption(t(f'Total time includes {summary["timed_races"]} races with recorded finishing times.',
                      f'Totale tyd sluit {summary["timed_races"]} wedlope met aangetekende eindtye in.'))
-    st.subheader(t('Your race bingo card','Jou wedloop-bingokaart'))
+    st.subheader(t('My race bingo','My wedloop-bingo'))
+    st.caption(t('An orange tick means you have completed at least one race in that category. Keep adding as many as you like!',
+                 '’n Oranje regmerkie beteken jy het minstens een wedloop in daardie kategorie voltooi. Hou aan om soveel as moontlik by te voeg!'))
     cols=st.columns(3)
     for i,cat in enumerate(CATEGORIES[:6]):
         item=summary['categories'].get(cat,{'count':0})
         n=item['count']
-        mark='✓' if n else '○'
-        elapsed=display_time(item.get('seconds')) if item.get('timed_count') else '—'
         with cols[i%3]:
-            st.markdown(f'<div class="skillie-bingo"><b>{mark} {escape(cat)}</b><br><span>{n} {t("race(s)","wedloop(e)")} · {elapsed}</span></div>',unsafe_allow_html=True)
-    st.caption(t('Ticked categories represent at least one recorded race this season.',
-                 'Afgemerkte kategorieë beteken ten minste een aangetekende wedloop hierdie seisoen.'))
+            st.markdown(f'<div class="skillie-bingo {"is-done" if n else ""}">'
+                        f'<span class="bingo-mark {"" if n else "is-empty"}">{"✓" if n else "○"}</span>'
+                        f'<span class="bingo-category">{escape(cat)}</span>'
+                        f'<span class="bingo-count">{n} {t("race(s)","wedloop(e)")}</span></div>',
+                        unsafe_allow_html=True)
     _leaderboards(sb,lang,year=year,viewer_name=profile.get('display_name',''),compact=True)
     st.subheader(t('My race results','My wedloopuitslae'))
     search=st.text_input(t('Search my races','Soek my wedlope'),key='my_race_search')
@@ -252,8 +400,13 @@ def _member_page(sb,profile,user,lang,page):
     if filtered:
         st.download_button(t('Download my results (CSV)','Laai my uitslae af (CSV)'),
                            _csv_bytes(_results_table_as_df(filtered,lang)),f'my_races_{year}.csv','text/csv')
-    st.caption(t('Historical imports with incomplete information may still appear as Imported. New submissions save immediately.',
-                 'Onvolledige historiese invoere kan nog as Ingevoer verskyn. Nuwe inskrywings word onmiddellik gestoor.'))
+    own_races=[r for r in relevant if str(r.get('member_id'))==str(user.id)
+               and r.get('import_source_ref') is None and not str(r.get('id','')).startswith('historical:')]
+    if own_races:
+        with st.expander(t('✏️ Correct or delete one of my races','✏️ Wysig of verwyder een van my wedlope')):
+            _edit_online_race(sb,own_races,str(user.id),lang,is_committee=False)
+    st.caption(t('2026 Excel results remain labelled Imported. For corrections to historical records, contact the committee.',
+                 '2026 Excel-rekords bly gemerk as Ingevoer. Kontak die komitee vir regstellings.'))
 
 
 def _results_table_as_df(rows,lang,show_name=False):
@@ -300,14 +453,27 @@ def _leaderboards(sb,lang,year=None,viewer_name='',compact=False):
       'half_marathons':t('Most half marathons','Meeste halfmarathons'),
       'comrades_men':t('Comrades — Men','Comrades — Mans'),
       'comrades_women':t('Comrades — Women','Comrades — Vroue'),
-      'milestones':t('Comrades 10th / 20th / 30th','Comrades 10de / 20ste / 30ste')
+      'most_km':t('Most kilometres','Meeste kilometers'),
+      'most_races':t('Most races completed','Meeste wedlope voltooi'),
+      'active_months':t('Most active months (dated results)','Meeste aktiewe maande (gedateerde uitslae)'),
+      'outdoor_races':t('Most trail / outdoor races','Meeste roete- / buitesportwedlope'),
+      'outdoor_km':t('Most trail / outdoor kilometres','Meeste roete- / buitesportkilometers'),
+      'marathons':t('Most marathons','Meeste marathons'),
+      'ultras':t('Most ultra races','Meeste ultrawedlope'),
+      'club_champs_entries':t('Club Champs participation','Klubkampioenskap-deelname'),
+      'comrades_10':t('Comrades 10th finish','Comrades 10de voltooiing'),
+      'comrades_20':t('Comrades 20th finish','Comrades 20ste voltooiing'),
+      'comrades_30':t('Comrades 30th finish','Comrades 30ste voltooiing')
     }
     category=st.selectbox(t('Select leaderboard','Kies ranglys'),list(labels),
                           format_func=lambda v:labels[v],key='skillie_lb_category'+('_home' if compact else '_full'))
     try:
-        if category=='milestones':
+        if category.startswith('comrades_') and category[-2:] in ('10','20','30'):
             entries=sb.rpc('bmk_member_milestones',{'target_season':int(year)}).execute().data or []
-            ranked=[{'rank_no':r.get('milestone_number'),'display_name':r.get('display_name'),'finish_time':None} for r in entries]
+            number=int(category.rsplit('_',1)[-1])
+            just_this=[r for r in entries if int(r.get('milestone_number') or 0)==number]
+            ranked=[{'rank_no':i+1,'display_name':r.get('display_name'),'finish_time':None}
+                    for i,r in enumerate(just_this)]
         else:
             raw=sb.rpc('bmk_member_leaderboard',{'target_season':int(year)}).execute().data or []
             ranked=[r for r in raw if r.get('award_key')==category]
@@ -315,12 +481,18 @@ def _leaderboards(sb,lang,year=None,viewer_name='',compact=False):
         st.error(t('Could not load the leaderboard. Check that the V3.1 database update has been run.',
                    'Kon nie ranglys laai nie. Bevestig dat die V3.1-databasisopdatering uitgevoer is.'))
         return
+    if category=='club_champs_entries':
+        st.caption(t('Participation in Surrender Hill, MadMac, Mielie Maraton – Welkom and Ke Moja. This is NOT the official Club Champs winner calculation.',
+                     'Deelname aan Surrender Hill, MadMac, Mielie Maraton – Welkom en Ke Moja. Dit is NIE die amptelike Klubkampioenskap-wennerberekening nie.'))
+    if category=='active_months' and int(year)==2026:
+        st.caption(t('Most 2026 Excel race dates were not recorded, so monthly consistency rankings may be incomplete.',
+                     'Die meeste 2026 Excel-wedloopdatums ontbreek, dus kan maandelikse konsekwentheid onvolledig wees.'))
     if not ranked:
         st.info(t('No results in this ranking yet. Try another category or the 2026 season.',
                   'Nog geen resultate in hierdie ranglys nie. Probeer ’n ander kategorie of die 2026-seisoen.'))
         return
     ranked.sort(key=lambda r:int(r.get('rank_no') or 999999))
-    is_timed=category.startswith('distance_') or category.startswith('comrades_')
+    is_timed=category.startswith('distance_') or category in ('comrades_men','comrades_women')
     shown=ranked[:5] if compact else ranked
     for r in shown:
         name=escape(str(r.get('display_name') or '—'))
@@ -352,7 +524,7 @@ def _committee_rows(sb):
     profiles=_all(lambda:sb.table('profiles').select('id,display_name,member_group,age_category,role,active'))
     athlete_dir=_all(lambda:sb.table('bmk_athletes').select('id,display_name,auth_user_id,identity_status'))
     memberships=_all(lambda:sb.table('bmk_season_memberships').select('athlete_id,season_year,member_group,membership_status'))
-    online=_all(lambda:sb.table('race_results').select('id,member_id,race_name,race_date,season_year,race_category,discipline,distance_km,finish_seconds,status,created_at,import_source_ref'))
+    online=_all(lambda:sb.table('race_results').select('id,member_id,race_name,race_date,season_year,race_category,discipline,distance_km,finish_seconds,comrades_finish_number,status,created_at,import_source_ref'))
     history=_all(lambda:sb.table('bmk_historical_results').select('id,athlete_id,source_ref,race_name,race_date,season_year,race_category,distance_km,finish_seconds,status,created_at'))
     profile_map={str(p['id']):p for p in profiles}
     athlete_map={str(a['id']):a for a in athlete_dir}
@@ -432,7 +604,8 @@ def _committee(sb,lang,profile,user_id):
     except Exception:
         st.error(t('Could not load club results.','Kon nie klubuistlae laai nie.'))
         return
-    choices=[t('All results','Alle uitslae'),t('Awards & leaderboards','Pryse en ranglyste'),t('Members & seasons','Lede en seisoene')]
+    choices=[t('1 · Results','1 · Uitslae'),t('2 · Awards','2 · Pryse'),
+             t('3 · Members','3 · Lede'),t('4 · New season','4 · Nuwe seisoen')]
     chosen=st.radio(t('What do you need to do?','Wat wil jy doen?'),choices, horizontal=True,
                     key='cm_simple_area')
     years=sorted({season_year(date.today()),2026}|{int(r['season_year']) for r in rows if r.get('season_year')},reverse=True)
@@ -478,6 +651,13 @@ def _committee(sb,lang,profile,user_id):
             name=f'skillie_races_{yr}.csv'
         st.download_button(t('⬇ Download this table (Excel-friendly CSV)','⬇ Laai hierdie tabel af (CSV vir Excel)'),
                            _csv_bytes(shown),name,'text/csv',type='primary',use_container_width=True)
+        with st.expander(t('✏️ Correct an entered race (optional)','✏️ Maak ’n wedloopinskrywing reg (opsioneel)')):
+            online_edit=[r for r in matched if r.get('source_kind')=='Online'
+                         and r.get('import_source_ref') is None]
+            _edit_online_race(sb,online_edit,user_id,lang,is_committee=True)
+        if profile['role'] in ('committee','super_admin'):
+            with st.expander(t('Correct a 2026 Excel result (optional)','Korrigeer ’n 2026 Excel-uitslag (opsioneel)')):
+                _edit_historical_race(sb,[r for r in matched if r.get('source_kind')=='Historical'],lang)
         with st.expander(t('Download full club archive (ZIP)','Laai volledige klubargief af (ZIP)')):
             st.caption(t('For committee use only. Includes member names and full race histories.',
                          'Slegs vir komiteegebruik. Sluit lede se name en volledige wedloopgeskiedenis in.'))
@@ -491,45 +671,43 @@ def _committee(sb,lang,profile,user_id):
                         format_func=lambda y:f'{y} · {season_label(y)}',key='cm_awards_simple_year')
         st.info(t('Rankings are suggestions to help the committee. Imported 2026 results are included provisionally; verify identities and incomplete records before awarding winners.',
                   'Ranglyste is voorstelle vir die komitee. Ingevoerde 2026-uitslae tel voorlopig; bevestig identiteite en onvolledige rekords voor wenners aangewys word.'))
-        _leaderboards(sb,lang,year=yr,compact=False)
-        if profile['role'] in ('awards_admin','super_admin'):
-            with st.expander(t('Advanced award calculations and Club Champs','Gevorderde prysberekeninge en klubkampioenskappe')):
-                preview=[]
-                for item in rows:
-                    r=dict(item)
-                    if int(r.get('season_year') or 0)==2026 and r.get('status')=='Imported' and r.get('source_kind')=='Historical':
-                        r['status']='Approved'  # Only in the *preview*, not stored in Supabase.
-                        r['provisional_2026']=True
-                    preview.append(r)
-                st.warning(t('2026 imported rows are counted for this provisional preview only; their database verification status remains unchanged.',
-                             'Ingevoerde 2026-rye tel net vir hierdie voorlopige voorskou; hulle databasisstatus word nie verander nie.'))
-                render_club_awards(sb,_df(preview),profiles,user_id,lang,yr)
+        award_view=st.radio(t('What would you like to see?','Wat wil jy sien?'),
+            [t('Leaderboard rankings','Ranglyste'),
+             t('Award calculations for prize-giving','Prysberekeninge vir die prysuitdeling')],
+            horizontal=True,key='v32_committee_awards_view')
+        if award_view==t('Leaderboard rankings','Ranglyste'):
+            _leaderboards(sb,lang,year=yr,compact=False)
         else:
-            st.caption(t('An Awards Admin or Super Admin can open the detailed Club Champs and Comrades calculation tools.',
-                         '’n Prysadministrateur of Superadministrateur kan die volledige Klubkampioenskap- en Comrades-berekeninge oopmaak.'))
-    else:
-        st.caption(t('Manage the club register and annual memberships here. Most committee members will only need Results and Awards.',
-                     'Bestuur die klubregister en jaarlikse lidmaatskap hier. Die meeste komiteelede benodig net Uitslae en Pryse.'))
-        if profile['role'] in ('committee','super_admin'):
-            with st.expander(t('Open athlete directory and seasons','Maak atleetregister en seisoene oop')):
-                render_season_manager(sb,lang,profile['role'],user_id)
+            preview=[]
+            for item in rows:
+                r=dict(item)
+                if int(r.get('season_year') or 0)==2026 and r.get('status')=='Imported' and r.get('source_kind')=='Historical':
+                    r['status']='Approved'  # Preview ONLY, not written to Supabase.
+                    r['provisional_2026']=True
+                preview.append(r)
+            render_club_awards(sb,_df(preview),profiles,user_id,lang,yr)
+    elif chosen==choices[2]:
+        render_members(sb,lang,profile['role'])
         if profile['role']=='super_admin':
-            st.markdown('#### '+t('Access rights','Toegangsregte'))
-            options={str(p['id']):p for p in profiles if str(p['id'])!=user_id}
-            if options:
-                target=st.selectbox(t('User','Gebruiker'),list(options),
-                                    format_func=lambda uid:f"{options[uid]['display_name']} ({ROLE_LABELS.get(options[uid]['role'],options[uid]['role'])})",key='cm_role_target')
-                role=st.selectbox(t('Access level','Toegangsvlak'),list(ROLE_LABELS),
-                                  format_func=lambda r:ROLE_LABELS[r],key='cm_role_new')
-                confirmed=st.checkbox(t('I confirm this person needs these permissions.','Ek bevestig hierdie persoon benodig hierdie regte.'),key='cm_role_confirm')
-                if st.button(t('Save access rights','Stoor toegangsregte'),type='primary',disabled=not confirmed):
-                    try:
-                        sb.rpc('bmk_set_user_role',{'target_user':target,'new_role':role}).execute()
-                        st.success(t('Access level updated.','Toegangsregte opgedateer.'));st.rerun()
-                    except Exception:
-                        st.error(t('Could not save access level.','Kon nie toegangsregte stoor nie.'))
-            st.caption(t('New test accounts must first be created in Supabase Authentication.',
-                         'Nuwe toetsrekeninge word eers in Supabase Authentication geskep.'))
+            with st.expander(t('Advanced: change committee access levels','Gevorderd: verander komiteetoegang')):
+                st.markdown('#### '+t('Access rights','Toegangsregte'))
+                options={str(p['id']):p for p in profiles if str(p['id'])!=user_id}
+                if options:
+                    target=st.selectbox(t('User','Gebruiker'),list(options),
+                                        format_func=lambda uid:f"{options[uid]['display_name']} ({ROLE_LABELS.get(options[uid]['role'],options[uid]['role'])})",key='cm_role_target')
+                    role=st.selectbox(t('Access level','Toegangsvlak'),list(ROLE_LABELS),
+                                      format_func=lambda r:ROLE_LABELS[r],key='cm_role_new')
+                    confirmed=st.checkbox(t('I confirm this person needs these permissions.','Ek bevestig hierdie persoon benodig hierdie regte.'),key='cm_role_confirm')
+                    if st.button(t('Save access rights','Stoor toegangsregte'),type='primary',disabled=not confirmed):
+                        try:
+                            sb.rpc('bmk_set_user_role',{'target_user':target,'new_role':role}).execute()
+                            st.success(t('Access level updated.','Toegangsregte opgedateer.'));st.rerun()
+                        except Exception:
+                            st.error(t('Could not save access level.','Kon nie toegangsregte stoor nie.'))
+                st.caption(t('Normal members do not see role controls. Account creation and password resets are above.',
+                             'Gewone lede sien nie toegangsregte nie. Rekeninge en wagwoorde word hierbo bestuur.'))
+    else:
+        render_new_season(sb,lang,profile['role'])
 
 
 def run():

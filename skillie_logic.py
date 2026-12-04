@@ -65,3 +65,39 @@ def metrics(rows, year):
             totals[cat]['timed_count']+=1
     return {'races':len(selected), 'km':km_total, 'seconds':total_seconds,
             'timed_races':timed_count, 'categories':dict(totals)}
+
+# Four races named by the club for Club Champs; no runner-side checkbox.
+# Participation can be shown immediately. Official Club Champs scoring still
+# depends on the club confirming its per-event age/category rules.
+CLUB_CHAMPS = ('Surrender Hill', 'MadMac', 'Mielie Maraton – Welkom', 'Ke Moja')
+
+
+def club_champs_event(race_name):
+    import re
+    cleaned = re.sub(r'[^a-z0-9]+', '', str(race_name or '').casefold())
+    if 'surrenderhill' in cleaned:
+        return 'Surrender Hill'
+    if 'madmac' in cleaned:
+        return 'MadMac'
+    if 'mielie' in cleaned and ('maraton' in cleaned or 'marathon' in cleaned) and 'welkom' in cleaned:
+        return 'Mielie Maraton – Welkom'
+    if 'kemoja' in cleaned:
+        return 'Ke Moja'
+    return None
+
+
+def race_time_parts(seconds):
+    """Hours, minutes, seconds for race-edit controls, including ultra times."""
+    try:
+        seconds = max(0, int(seconds or 0))
+    except (TypeError, ValueError):
+        seconds = 0
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return h, m, s
+
+
+def valid_comrades_finish_number(category, number):
+    if category != 'Comrades':
+        return number is None
+    return number is None or (isinstance(number, int) and number >= 1 and number <= 200)
