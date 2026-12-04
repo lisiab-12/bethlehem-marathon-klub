@@ -56,6 +56,43 @@ def _css():
     .stApp [data-testid="stCaptionContainer"] *{color:#574B41!important}
     .stApp input,.stApp textarea,.stApp [data-baseweb="select"]>div,.stApp [data-baseweb="input"]{background:white!important;color:#29231F!important;-webkit-text-fill-color:#29231F!important}
     .stApp [data-baseweb="select"] span{color:#29231F!important}
+    /* Explicitly style the nested BaseWeb input surfaces — the missing
+       rule that left login and other text fields dark in the light theme. */
+    .stApp [data-testid="stTextInput"] [data-baseweb="input"],
+    .stApp [data-testid="stTextInput"] [data-baseweb="input"] > div,
+    .stApp [data-testid="stTextInput"] [data-baseweb="base-input"],
+    .stApp [data-testid="stTextInput"] [data-baseweb="base-input"] > div,
+    .stApp [data-testid="stTextInput"] input,
+    .stApp [data-testid="stTextArea"] [data-baseweb="textarea"],
+    .stApp [data-testid="stTextArea"] textarea {
+      background-color:#FFFFFF!important;
+      color:#29231F!important;
+      -webkit-text-fill-color:#29231F!important;
+    }
+    .stApp [data-testid="stTextInput"] input::placeholder,
+    .stApp [data-testid="stTextArea"] textarea::placeholder {
+      color:#81746B!important;-webkit-text-fill-color:#81746B!important;
+      opacity:1!important;
+    }
+    .stApp [data-testid="stTextInput"] [data-baseweb="input"],
+    .stApp [data-testid="stTextArea"] [data-baseweb="textarea"] {
+      border:1px solid #D9CCBC!important;
+      border-radius:9px!important;
+      box-shadow:none!important;
+    }
+    .stApp [data-testid="stTextInput"] [data-baseweb="input"]:focus-within,
+    .stApp [data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within {
+      border-color:#B74715!important;
+      box-shadow:0 0 0 1px #B74715!important;
+    }
+    .stApp [data-testid="stTextInput"] button,
+    .stApp [data-testid="stTextInput"] [data-baseweb="input"] button {
+      background:#FFF5EA!important;color:#29231F!important;
+    }
+    .stApp [data-testid="stTextInput"] button svg {
+      color:#29231F!important;stroke:#29231F!important;
+    }
+
     .stApp [data-testid="stForm"]{background:#FFFCF7!important;border:1px solid #DFCFBF!important;border-radius:16px;padding:18px}
     .stApp [data-testid="stMetric"]{background:white!important;border:1px solid #E2D6C9;border-radius:15px;padding:15px}
     .stApp [data-testid="stMetricLabel"] *,.stApp [data-testid="stMetricValue"] *{color:#25201B!important}
